@@ -255,7 +255,7 @@ describe('ui-workspace apply', () => {
       tray: { onAction: (listener: (action: Action) => void) => { listeners.push(listener); return disposeTray } },
     })
     onTestFinished(() => { vi.unstubAllGlobals() })
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
     const open = vi.spyOn(b.ctx.uiWorkspace, 'openSession').mockImplementation(() => {})
     listeners[0]!({ kind: 'open-session', sessionId: 'session-1' })
     expect(open).toHaveBeenCalledWith('session-1')
