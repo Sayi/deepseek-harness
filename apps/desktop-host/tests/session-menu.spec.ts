@@ -57,17 +57,19 @@ beforeEach(() => {
   ctx.provide('workspaceRegistry', { archivedSessionIds: archived } as never)
   ctx.provide('sessionProjections', {
     summaryKeys: () => new Set(['title', 'sessionListMetadata']),
-    cachedSnapshot: (session: { readonly header: FakeHeader }) => {
+    getProjections: (session: { readonly header: FakeHeader }) => {
       const values = folded.get(session.header.id)
-      return values === undefined ? undefined : { asOfSeq: 0, values }
+      return { asOfSeq: 0, values: values ?? {} }
     },
-  } as never)
-  ctx.provide('sessionProjectionCache', {
-    cachedSnapshot: (meta: { readonly id: SessionId }) => {
+    getProjectionsFromCache: (
+      meta: { readonly id: SessionId },
+      _keys?: unknown,
+      options?: { readonly acceptLowerFormatVersion?: boolean },
+    ) => {
+      if (options?.acceptLowerFormatVersion === true) return undefined
       const values = cached.get(meta.id)
       return values === undefined ? undefined : { asOfSeq: 0, values }
     },
-    cachedPredecessorTitle: () => undefined,
   } as never)
   list = installDesktopTraySessions(ctx)
 })

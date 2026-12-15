@@ -5,8 +5,6 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type { Session, SessionHeader } from '@deepseek-ai/dsh-session'
 // Type-only: contributes the `sessionProjections` Context merge and its registry type.
 import type { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-// Type-only: contributes the optional `sessionProjectionCache` Context merge.
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 // Type-only: contributes the `sessionQuery` Context merge.
 import type {} from '@deepseek-ai/dsh-session-query'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
@@ -41,8 +39,8 @@ interface SessionListFacts {
  * Register the tray Session listing on the owning Host context.
  * @param ctx - Booted Desktop profile context; disposal makes the listing reject.
  * @returns Listing of up to {@link DESKTOP_TRAY_SESSION_LIMIT} Sessions: running ones in
- *   registration order, then the rest by most recent activity. Title and activity come from
- *   already-materialized projection cells, so listing neither activates an Agent nor replays a log.
+ *   registration order, then the rest by most recent activity. A running row reads the
+ *   live projection cut; a cold row reads the persisted cache. Neither attaches an Agent.
  */
 export function installDesktopTraySessions(ctx: Context): () => Promise<readonly DesktopTraySession[]> {
   let stopped = false
@@ -69,7 +67,7 @@ export function installDesktopTraySessions(ctx: Context): () => Promise<readonly
       .filter(record => !listed.has(record.header.id) && !archived.has(record.header.id)
         && record.header.origin !== 'subagent')
       .map((record) => {
-        const facts = cachedFacts(ctx, record.header)
+        const facts = cachedFacts(ctx, projections, record.header)
         return {
           header: record.header,
           facts,
@@ -94,18 +92,23 @@ export function installDesktopTraySessions(ctx: Context): () => Promise<readonly
  * @returns the summary values in memory, or undefined before any fold.
  */
 function liveFacts(projections: SessionProjectionRegistry, session: Session): SessionListFacts | undefined {
-  return factsOf(projections.cachedSnapshot(session, projections.summaryKeys()))
+  const snapshot = projections.getProjections(session, projections.summaryKeys())
+  // A stopped unit keeps the prefix it accepted, which is not the current summary.
+  if ('error' in snapshot) return undefined
+  return factsOf(snapshot)
 }
 
 /** Projection values the persisted cache holds for a Session the Host did not attach. */
-function cachedFacts(ctx: Context, header: SessionHeader): SessionListFacts | undefined {
-  const cache = ctx.get('sessionProjectionCache')
-  if (cache === undefined) return undefined
+function cachedFacts(
+  ctx: Context,
+  projections: SessionProjectionRegistry,
+  header: SessionHeader,
+): SessionListFacts | undefined {
   try {
-    const projections = ctx.get('sessionProjections')
-    if (projections === undefined) return undefined
     const keys = projections.summaryKeys()
-    return factsOf(cache.cachedSnapshot(header, keys)) ?? factsOf(cache.cachedPredecessorTitle(header))
+    // A record from an earlier Session format still lends its title when the current row is absent.
+    return factsOf(projections.getProjectionsFromCache(header, keys))
+      ?? factsOf(projections.getProjectionsFromCache(header, ['title'], { acceptLowerFormatVersion: true }))
   } catch (error: unknown) {
     // A cache read is a listing hint; an unusable row must not fail the whole menu.
     ctx.logger.warn(`desktop tray: projection cache read failed for "${header.id}": ${String(error)}`)
